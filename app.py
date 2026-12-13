@@ -102,15 +102,40 @@ def feasible_range(x_p, N):
 
 
 def draw_network(edges, x, b):
-    """SVG: tebal pipa ~ |debit|, panah berbalik (oranye) jika debit negatif."""
+    """SVG: pipa berbentuk tabung dengan ujung terbuka, panah digeser dari garis pusat,
+    tebal panah sebanding |debit|, panah oranye jika debit negatif."""
     dark = st.context.theme.type == "dark"
     ink, card, blue, orange = (("#dce3e6", "#20272c", "#5fb3c9", "#e0a060") if dark
                                else ("#263238", "#ffffff", "#1f6f8b", "#b8651b"))
+    wall = "#4b5a63" if dark else "#9aa6ad"
     xy = {"A": (100, 80), "D": (500, 80), "B": (100, 320), "C": (500, 320)}
+    stubs = {"A": (30, 80), "B": (30, 320), "C": (570, 320), "D": (570, 80)}
     peak = max(float(np.max(np.abs(x))), 1e-9)
-    lines, labels = [], []
+
+    def tube(p1, p2):
+        return (f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" '
+                f'stroke="{wall}" stroke-width="16" stroke-linecap="round"/>'
+                f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" '
+                f'stroke="{card}" stroke-width="9" stroke-linecap="round"/>')
+
+    body, lines, labels = [], [], []
+
+    # pipa utama dari skema soal
+    for j, (u, v) in enumerate(DEFAULT_EDGES):
+        p1, p2 = np.array(xy[u], float), np.array(xy[v], float)
+        d = (p2 - p1) / np.linalg.norm(p2 - p1)
+        body.append(tube(p1 + d * 24, p2 - d * 24))
+
+    # cabang pipa dekoratif yang berakhir terbuka (bukan bagian perhitungan)
+    for name, end in stubs.items():
+        p1, p2 = np.array(xy[name], float), np.array(end, float)
+        d = (p2 - p1) / np.linalg.norm(p2 - p1)
+        body.append(tube(p1 + d * 24, p2))
+        body.append(f'<ellipse cx="{p2[0]:.1f}" cy="{p2[1]:.1f}" rx="5" ry="10" '
+                    f'fill="{card}" stroke="{wall}" stroke-width="3"/>')
+
+    # panah aliran dan label
     for j, (u, v) in enumerate(edges):
-        # posisi label: 30% dari ujung asal ruas pada skema soal, supaya tidak menimpa ruas lain
         s0, s1 = (np.array(xy[n], float) for n in DEFAULT_EDGES[j])
         lx, ly = s0 + (s1 - s0) * (0.5 if s0[0] == s1[0] else 0.3)
         col = blue
@@ -119,23 +144,27 @@ def draw_network(edges, x, b):
         p1, p2 = np.array(xy[u], float), np.array(xy[v], float)
         d = (p2 - p1) / np.linalg.norm(p2 - p1)
         side = np.array([-d[1], d[0]])
-        tip = p2 - d * 30
-        base = tip - d * 16
-        start = p1 + d * 28
+        off = side * 10  # geser ke samping dari garis pusat pipa
+        start = p1 + d * 40 + off
+        tip = p2 - d * 40 + off
+        base = tip - d * 18
         head = " ".join(f"{a:.1f},{c:.1f}" for a, c in (tip, base + side * 9, base - side * 9))
         lines.append(f'<line x1="{start[0]:.1f}" y1="{start[1]:.1f}" x2="{base[0]:.1f}" y2="{base[1]:.1f}" '
-                     f'stroke="{col}" stroke-width="{2 + 6 * abs(x[j]) / peak:.1f}"/>'
+                     f'stroke="{col}" stroke-width="{2 + 4 * abs(x[j]) / peak:.1f}" stroke-linecap="round"/>'
                      f'<polygon points="{head}" fill="{col}"/>')
         labels.append(f'<rect x="{lx-46:.0f}" y="{ly-14:.0f}" width="92" height="28" rx="14" fill="{card}" stroke="{col}"/>'
                       f'<text x="{lx:.0f}" y="{ly+5:.0f}" text-anchor="middle" font-size="14" fill="{ink}">'
                       f'x{j+1} · {abs(x[j]):.1f}</text>')
+
+    # simpul dan nilai b
     for name, (px, py) in xy.items():
         ty = py - 40 if py < 200 else py + 52
         labels.append(f'<circle cx="{px}" cy="{py}" r="24" fill="{ink}"/>'
                       f'<text x="{px}" y="{py+6}" text-anchor="middle" font-size="17" font-weight="600" fill="{card}">{name}</text>'
                       f'<text x="{px}" y="{ty}" text-anchor="middle" font-size="14" fill="{ink}">b = {b[NODES.index(name)]:+.1f}</text>')
+
     st.markdown('<svg viewBox="0 0 600 390" width="100%" role="img" aria-label="Skema jaringan pipa">'
-                + "".join(lines + labels) + "</svg>", unsafe_allow_html=True)
+                + "".join(body + lines + labels) + "</svg>", unsafe_allow_html=True)
 
 
 # ---------- state & randomizer ----------
